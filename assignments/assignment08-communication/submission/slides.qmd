@@ -1,0 +1,94 @@
+---
+title: "Average BMI Rose for Lower-Income Adults, and for Middle-Income Adults Too"
+subtitle: "A five-minute briefing for nutrition program staff"
+author: "Krishaant Pathmanathan"
+format:
+  revealjs:
+    slide-number: true
+    embed-resources: true
+bibliography: ../../../references.bib
+---
+
+## Context: Who This Is For And Why {.smaller}
+
+**Audience:** Program staff at a community health nonprofit who plan nutrition programs for lower-income adults and are not trained in statistics.
+
+**Question:** In the classroom NHANES dataset, did average BMI among adults age 20-80 in the low-income group change between the first survey cycle (1999-2000) and the most recent one (2021-2023)? Was the middle-income group different?
+
+**Why it matters:** Staff deciding whether to keep, grow, or retarget a nutrition program want to know whether lower-income adults are drifting away from everyone else or moving with a wider trend.
+
+## Evidence: Mean BMI By Survey Cycle, Low-Income Adults {.smaller}
+
+```{r}
+#| label: a8-figure
+#| echo: false
+#| message: false
+#| warning: false
+#| fig-width: 8
+#| fig-height: 4.2
+# Same filter, summary, and plot code as the Assignment 7 dashboard
+# (assignments/assignment07-dashboard/submission/dashboard.qmd), with
+# selected_income fixed to the low-income group.
+library(tidyverse)
+
+candidate_paths <- c(
+  "examples/nhanes-equity/data/nhanes_equity_v6.csv",
+  "../../../examples/nhanes-equity/data/nhanes_equity_v6.csv"
+)
+data_path <- candidate_paths[file.exists(candidate_paths)][1]
+if (is.na(data_path)) {
+  stop("Could not find examples/nhanes-equity/data/nhanes_equity_v6.csv")
+}
+nhanes <- read_csv(data_path, show_col_types = FALSE)
+
+selected_income <- "Low Income (<1.3)"
+
+dashboard_summary <- nhanes |>
+  filter(
+    Age >= 20,
+    Age <= 80,
+    IncomeGroup == selected_income,
+    !is.na(BMI),
+    !is.na(Cycle)
+  ) |>
+  group_by(Cycle) |>
+  summarise(n = n(), mean_bmi = round(mean(BMI), 1), .groups = "drop")
+
+ggplot(dashboard_summary, aes(x = Cycle, y = mean_bmi, group = 1)) +
+  geom_line(linewidth = 0.8, color = "#2f6f73") +
+  geom_point(size = 2.4, color = "#2f6f73") +
+  labs(
+    x = "NHANES cycle (no 2019-2020 cycle in this dataset)",
+    y = "Mean BMI (kg/m²)"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+**Finding:** Average BMI in the low-income group went from 28.8 (1999-2000, n = 1,091) to 30.4 (2021-2023, n = 1,141). Switching the A7 control to middle income gives 29.0 to 30.3 over the same years.
+
+*Source: CDC/NCHS NHANES public-use data [@cdc-nhanes], via the course's prepared classroom file. Unweighted sample averages.*
+
+## Takeaway
+
+**Lower-income adults in this sample are heavier on average than 20 years ago, but so are middle-income adults, by a similar amount (about 1.6 vs 1.3 BMI points).**
+
+This looks like a broad shift that low-income adults are part of, not a gap that opened up only for them.
+
+## Limitation: What This Cannot Tell Us {.smaller}
+
+- These are **averages of the people sampled**, not national estimates. NHANES needs survey weights to describe the US population, and these numbers do not use them.
+- This shows a **pattern, not a cause**. It does not show that income, food access, or any program changed BMI.
+- **Uneven time gap:** the last step on the chart covers about four years (2017-2018 to 2021-2023) because there is no 2019-2020 cycle in this dataset, so it can look like a normal one-step change when it is not.
+
+## Next Step {.smaller}
+
+- **Discussion for staff:** Should the program frame its work as part of a community-wide trend rather than a low-income-only problem? That affects messaging and who partners join.
+- **Follow-up analysis:** Ask an analyst to rerun these numbers with NHANES survey weights before quoting them outside the team.
+
+::: {style="font-size: 0.6em;"}
+**Reference**
+
+::: {#refs}
+:::
+:::

@@ -1,0 +1,234 @@
+---
+title: "Average BMI Across Income Groups, 1999-2023: A Practice Report"
+subtitle: "Prepared for the program director of a community health nonprofit"
+author: "Krishaant Pathmanathan"
+date: last-modified
+format:
+  html:
+    embed-resources: true
+    toc: true
+    code-fold: true
+    code-summary: "Show code"
+bibliography: references.bib
+---
+
+::: {.callout-note}
+## This is a practice report
+
+This report uses the SPPH 381H classroom version of NHANES, not my group project's final dataset. It expands one finding from my Assignment 7 dashboard and Assignment 8 briefing into a short reproducible report.
+:::
+
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+library(tidyverse)
+library(knitr)
+
+# Paths are relative to the repository root (_quarto.yml sets execute-dir: project).
+candidate_paths <- c(
+  "examples/nhanes-equity/data/nhanes_equity_v6.csv",
+  "../../../examples/nhanes-equity/data/nhanes_equity_v6.csv"
+)
+data_path <- candidate_paths[file.exists(candidate_paths)][1]
+if (is.na(data_path)) {
+  stop("Could not find examples/nhanes-equity/data/nhanes_equity_v6.csv")
+}
+nhanes <- read_csv(data_path, show_col_types = FALSE)
+
+income_levels <- c("Low Income (<1.3)", "Middle Income", "High Income (>3.5)")
+income_labels <- c("Low income", "Middle income", "High income")
+```
+
+```{r}
+#| label: build-analysis-data
+# Cohort: adults age 20-80, same as the A7 dashboard.
+cohort <- nhanes |>
+  filter(Age >= 20, Age <= 80, !is.na(Cycle))
+
+# Complete cases for BMI and income group are used in every summary.
+analysis_df <- cohort |>
+  filter(!is.na(BMI), IncomeGroup %in% income_levels) |>
+  mutate(income = factor(IncomeGroup, levels = income_levels, labels = income_labels))
+
+cycle_summary <- analysis_df |>
+  group_by(income, Cycle) |>
+  summarise(
+    n = n(),
+    mean_bmi = round(mean(BMI), 1),
+    sd_bmi = round(sd(BMI), 1),
+    median_bmi = round(median(BMI), 1),
+    .groups = "drop"
+  )
+
+first_cycle <- min(cycle_summary$Cycle)
+last_cycle <- max(cycle_summary$Cycle)
+has_2019 <- "2019-2020" %in% cycle_summary$Cycle
+
+change_table <- cycle_summary |>
+  filter(Cycle %in% c(first_cycle, last_cycle)) |>
+  mutate(period = if_else(Cycle == first_cycle, "first", "last")) |>
+  select(income, period, n, mean_bmi, median_bmi) |>
+  pivot_wider(names_from = period, values_from = c(n, mean_bmi, median_bmi)) |>
+  mutate(
+    change = round(mean_bmi_last - mean_bmi_first, 1),
+    median_change = round(median_bmi_last - median_bmi_first, 1)
+  )
+
+# Helpers so every number in the text comes straight from the code.
+val <- function(group, column) {
+  change_table |> filter(income == group) |> pull({{ column }})
+}
+f1 <- function(x) sprintf("%.1f", x)
+direction <- function(x) if_else(x > 0, "rose", if_else(x < 0, "fell", "did not change"))
+all_rose <- all(change_table$change > 0)
+smallest_n <- min(cycle_summary$n)
+```
+
+## Summary for decision-makers
+
+**Question:** Among adults age 20 to 80 in the classroom NHANES dataset, how did average body mass index (BMI) change between the first survey cycle (`r first_cycle`) and the most recent one (`r last_cycle`) in low-, middle-, and high-income groups?
+
+**Answer:** `r if (all_rose) "Average BMI was higher in the most recent cycle than in the first cycle in all three income groups." else "The direction of change was not the same in every income group."` Among low-income adults it `r direction(val("Low income", change))` from `r f1(val("Low income", mean_bmi_first))` to `r f1(val("Low income", mean_bmi_last))`. Among middle-income adults it `r direction(val("Middle income", change))` from `r f1(val("Middle income", mean_bmi_first))` to `r f1(val("Middle income", mean_bmi_last))`. Among high-income adults it `r direction(val("High income", change))` from `r f1(val("High income", mean_bmi_first))` to `r f1(val("High income", mean_bmi_last))`.
+
+**What this means for program planning:** the change in lower-income adults should be read next to the change in the other groups, not on its own. `r if (all_rose) "Because the shift shows up across income groups, it points to a broad trend that a low-income nutrition program is working within, rather than a problem limited to the people it serves." else "Because the groups did not all move the same way, the program should look at which groups diverged before deciding how to frame its work."`
+
+**What this does not show:** these are averages of the people sampled, not estimates for the US population, and they do not explain why BMI changed. See [Limitations](#limitations).
+
+## How this report relates to the dashboard
+
+My Assignment 7 dashboard lets a user pick **one** income group at a time and see its trend. This report does what the dashboard cannot: it puts **all three income groups on one chart**, gives the size of each change in a single table, and documents missing data and a sensitivity check in the appendix.
+
+## Data source
+
+The data come from the National Health and Nutrition Examination Survey (NHANES), run by the CDC's National Center for Health Statistics [@cdc-nhanes]. This report uses the course's prepared classroom file, `examples/nhanes-equity/data/nhanes_equity_v6.csv`, which covers cycles from 1999-2000 to 2021-2023 and includes a derived income group variable based on the family income-to-poverty ratio. The analysis was done in R [@r-core] with the tidyverse [@tidyverse] and rendered with Quarto [@quarto].
+
+## Methods
+
+- **Cohort:** adults age 20 to 80, matching the A7 dashboard.
+- **Exclusions:** people with missing BMI or missing income group are left out of every summary (counts are in the appendix).
+- **Summary:** mean BMI for each income group in each survey cycle, rounded to one decimal place. The change is the most recent cycle's rounded mean minus the first cycle's rounded mean.
+- **No weighting:** the summaries do not use NHANES survey weights, so they describe the sample only.
+
+## Results
+
+```{r}
+#| label: tbl-change
+#| tbl-cap: "Mean BMI in the first and most recent survey cycle, by income group. Adults age 20-80, unweighted."
+change_table |>
+  transmute(
+    `Income group` = income,
+    `n (first cycle)` = n_first,
+    `Mean BMI (first cycle)` = mean_bmi_first,
+    `n (latest cycle)` = n_last,
+    `Mean BMI (latest cycle)` = mean_bmi_last,
+    `Change` = sprintf("%+.1f", change)
+  ) |>
+  kable(col.names = c(
+    "Income group",
+    paste0("n (", first_cycle, ")"),
+    paste0("Mean BMI (", first_cycle, ")"),
+    paste0("n (", last_cycle, ")"),
+    paste0("Mean BMI (", last_cycle, ")"),
+    "Change"
+  ))
+```
+
+@tbl-change shows the start and end points. @fig-trend shows every cycle in between, so readers can see whether the change was steady or happened in jumps.
+
+```{r}
+#| label: fig-trend
+#| fig-cap: "Mean BMI by NHANES cycle for each income group, adults age 20-80 in the classroom dataset. Unweighted sample averages. This dataset has no 2019-2020 cycle, so the last step on the x-axis covers a longer gap than the others."
+#| fig-width: 8
+#| fig-height: 4.5
+ggplot(cycle_summary, aes(x = Cycle, y = mean_bmi, colour = income, group = income)) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 2.2) +
+  scale_colour_manual(values = c(
+    "Low income" = "#D55E00",
+    "Middle income" = "#0072B2",
+    "High income" = "#009E73"
+  )) +
+  labs(
+    x = "NHANES cycle",
+    y = expression("Mean BMI (kg/m"^2*")"),
+    colour = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+```
+
+## Limitations {#limitations}
+
+- **Sample averages, not national estimates.** NHANES uses a complex sample design, and NCHS guidance explains that sample weights are needed to make estimates representative of the US civilian non-institutionalized population [@nhanes-tutorials]. These summaries are unweighted, so they describe the people in the classroom sample only.
+- **A pattern, not a cause.** The report shows how averages differ over time and across income groups. It does not show that income, food prices, or any program caused BMI to change.
+- **Uneven time gaps.** `r if (!has_2019) "This dataset has no 2019-2020 cycle, so the last step in the figure covers a longer period than the others." else "Check the cycle spacing before comparing steps."`
+- **Missing data.** People with missing BMI or income group are excluded. If people with missing income differ from those with recorded income, the group averages could shift. Counts are in @tbl-missing.
+- **BMI is a rough measure.** BMI does not separate muscle from fat and does not show where fat is carried.
+- **Prepared classroom file.** The income groups and other derived columns were created by the course team, not taken directly from the raw NHANES files.
+
+## AI use and audit
+
+AI assistance and how I checked it are described in `ai-use-note.md`. Each claim in the summary is traced to its evidence in `grounding-audit.md`. All numbers in the text are computed by inline code from the same summaries used in @tbl-change.
+
+## Technical appendix
+
+### Missing data
+
+```{r}
+#| label: tbl-missing
+#| tbl-cap: "Adults age 20-80 in the cohort and how many were excluded from the summaries."
+cohort |>
+  summarise(
+    `Adults age 20-80` = n(),
+    `Missing BMI` = sum(is.na(BMI)),
+    `Missing income group` = sum(is.na(IncomeGroup) | !IncomeGroup %in% income_levels),
+    `Included in summaries` = sum(!is.na(BMI) & IncomeGroup %in% income_levels)
+  ) |>
+  kable()
+```
+
+### Sensitivity check: median instead of mean
+
+A few very high BMI values can pull a mean upward. If the median changes in the same direction as the mean, the pattern is not driven only by extreme values.
+
+```{r}
+#| label: tbl-sensitivity
+#| tbl-cap: "Change in median BMI compared with change in mean BMI, first to most recent cycle."
+change_table |>
+  transmute(
+    `Income group` = income,
+    `Change in mean` = sprintf("%+.1f", change),
+    `Change in median` = sprintf("%+.1f", median_change),
+    `Same direction?` = if_else(sign(change) == sign(median_change), "Yes", "No")
+  ) |>
+  kable()
+```
+
+### Smallest group
+
+The smallest income group in any single cycle has `r smallest_n` adults. `r if (smallest_n >= 100) "No result in this report rests on a very small group." else "At least one cycle has fewer than 100 adults in a group, so that point in the figure should be read with extra caution."`
+
+### Code choices
+
+- Means are rounded to one decimal place before the change is computed, so the change in @tbl-change always equals the difference of the two numbers shown next to it.
+- The figure uses a colour-blind-safe palette (Okabe-Ito).
+- Inline R code fills in every number in the summary, so the text updates if the data or filters change.
+
+### Reproduce this report
+
+From the repository root:
+
+```bash
+quarto render assignments/assignment09-reporting/submission/report.qmd
+```
+
+Required packages: `tidyverse`, `knitr`. The data file is read through a relative path, and no other local files are needed.
+
+## References
+
+::: {#refs}
+:::
